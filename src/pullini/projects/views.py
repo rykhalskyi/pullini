@@ -17,7 +17,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from pullini.projects.access import is_owner, visible_projects
-from pullini.projects.forms import ProjectForm
+from pullini.projects.forms import ProjectEditForm, ProjectForm
 from pullini.projects.models import ProjectSyncState, SyncStatus
 from pullini.projects.sync import sync_project
 from pullini.qanda.services import qanda_for_project
@@ -109,6 +109,64 @@ def project_create(request: HttpRequest) -> HttpResponse:
     else:
         messages.success(request, f"{project.name} created and synchronized from Git.")
     return redirect("projects:manage")
+
+
+@login_required
+def project_edit(request: HttpRequest, slug: str) -> HttpResponse:
+    """Owner edit page: update configuration and re-sync when the source changes."""
+    if request.user.is_superuser:
+        return _admin_redirect()
+    project = get_object_or_404(visible_projects(request.user), slug=slug)
+    if not is_owner(request.user, project):
+        raise PermissionDenied
+
+    if request.method == "POST":
+        previous_source = (
+            project.repo_url,
+            project.branch,
+            project.docs_folder,
+            project.access_token,
+        )
+        form = ProjectEditForm(request.POST, instance=project)
+        if form.is_valid():
+            edited = form.save(commit=False)
+            try:
+                # Re-validate on the owned instance so the per-owner uniqueness
+                # constraints are checked while excluding this project itself.
+                edited.full_clean(exclude=["slug"])
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                edited.save()
+                source_changed = previous_source != (
+                    edited.repo_url,
+                    edited.branch,
+                    edited.docs_folder,
+                    edited.access_token,
+                )
+                if source_changed:
+                    state = sync_project(edited, force=True)
+                    if state.status == SyncStatus.ERROR:
+                        messages.warning(
+                            request,
+                            f"{edited.name} updated, but the sync failed: {state.last_error}",
+                        )
+                    else:
+                        messages.success(
+                            request, f"{edited.name} updated and synchronized from Git."
+                        )
+                else:
+                    messages.success(request, f"{edited.name} updated.")
+                return redirect("projects:manage")
+    else:
+        form = ProjectEditForm(instance=project)
+
+    return render(
+        request,
+        "projects/project_edit.html",
+        {"project": project, "form": form},
+        status=400 if request.method == "POST" else 200,
+    )
 
 
 @login_required

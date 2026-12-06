@@ -6,38 +6,63 @@
   <p class="mt-1 text-ink">Projects are private to you — only you and administrators can see them.</p>
 </header>
 
-<section class="mt-8 rounded-xl border border-line bg-panel p-6">
-  <h2 class="text-sm font-semibold uppercase tracking-wide text-ink/60">Add a project</h2>
-  <form method="post" action="{% url 'projects:create' %}" class="mt-4 grid gap-4 sm:grid-cols-2">
-    {% csrf_token %}
-    {% if form.non_field_errors %}
-    <div class="sm:col-span-2 rounded-lg border border-git/40 bg-git/5 px-4 py-2 text-sm text-git">
-      {{ form.non_field_errors }}
-    </div>
-    {% endif %}
-    {% for field in form %}
-    <div class="{% if field.name == 'description' %}sm:col-span-2{% endif %}">
-      <label for="{{ field.id_for_label }}" class="block text-xs font-medium uppercase tracking-wide text-ink/60">
-        {{ field.label }}{% if field.field.required %} <span class="text-git">*</span>{% endif %}
-      </label>
-      <div class="mt-1">{{ field }}</div>
-      {% if field.help_text %}
-      <p class="mt-1 text-xs text-ink/60">{{ field.help_text }}</p>
-      {% endif %}
-      {% for error in field.errors %}
-      <p class="mt-1 text-xs text-git">{{ error }}</p>
-      {% endfor %}
-    </div>
-    {% endfor %}
-    <div class="sm:col-span-2">
-      <button
-        type="submit"
-        class="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand/90"
+<section class="mt-8">
+  <details class="group rounded-xl border border-line bg-panel" {% if form.errors %}open{% endif %}>
+    <summary
+      class="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 [&::-webkit-details-marker]:hidden"
+    >
+      <span class="text-sm font-semibold uppercase tracking-wide text-ink/60">Add a project</span>
+      <span
+        class="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-brand/90"
       >
-        Create project
-      </button>
+        Create new
+        <svg
+          class="size-4 transition-transform group-open:rotate-180"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </span>
+    </summary>
+    <div class="border-t border-line px-6 py-5">
+      <form method="post" action="{% url 'projects:create' %}" class="grid gap-4 sm:grid-cols-2">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="sm:col-span-2 rounded-lg border border-git/40 bg-git/5 px-4 py-2 text-sm text-git">
+          {{ form.non_field_errors }}
+        </div>
+        {% endif %}
+        {% for field in form %}
+        <div class="{% if field.name == 'description' %}sm:col-span-2{% endif %}">
+          <label for="{{ field.id_for_label }}" class="block text-xs font-medium uppercase tracking-wide text-ink/60">
+            {{ field.label }}{% if field.field.required %} <span class="text-git">*</span>{% endif %}
+          </label>
+          <div class="mt-1">{{ field }}</div>
+          {% if field.help_text %}
+          <p class="mt-1 text-xs text-ink/60">{{ field.help_text }}</p>
+          {% endif %}
+          {% for error in field.errors %}
+          <p class="mt-1 text-xs text-git">{{ error }}</p>
+          {% endfor %}
+        </div>
+        {% endfor %}
+        <div class="sm:col-span-2">
+          <button
+            type="submit"
+            class="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand/90"
+          >
+            Create project
+          </button>
+        </div>
+      </form>
     </div>
-  </form>
+  </details>
 </section>
 
 <section class="mt-10">
@@ -55,6 +80,12 @@
         {% if not project.enabled %}
         <span class="rounded-full bg-soft px-2 py-0.5 text-xs font-medium text-ink/70">Disabled</span>
         {% endif %}
+        <a
+          href="{% url 'projects:edit' project.slug %}"
+          class="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-navy transition-colors hover:bg-soft"
+        >
+          Edit
+        </a>
         <form method="post" action="{% url 'projects:delete' project.slug %}">
           {% csrf_token %}
           <button

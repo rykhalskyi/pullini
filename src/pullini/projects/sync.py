@@ -72,7 +72,12 @@ def sync_repository(project: Project) -> str:
     dest = repository_path(project)
     sparse_path = project.docs_folder or None
     access_token = project.access_token or None
-    if git.is_git_repository(dest) and git.current_branch(dest) == project.branch:
+    reusable = (
+        git.is_git_repository(dest)
+        and git.current_branch(dest) == project.branch
+        and git.remote_url(dest) == project.repo_url
+    )
+    if reusable:
         git.fetch_and_reset(project.branch, dest, access_token=access_token)
         if sparse_path and git.is_sparse(dest):
             # Keep the checked-out folder in sync with the project's configuration.

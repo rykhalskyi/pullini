@@ -31,6 +31,11 @@
       Refresh now
     </button>
   </form>
+  <a
+    href="{% url 'projects:edit' project.slug %}"
+    class="rounded-md border border-line bg-panel px-4 py-2 text-sm font-medium text-navy transition-colors hover:bg-soft"
+    >Edit project</a
+  >
   <a href="{% url 'projects:manage' %}" class="text-sm text-navy/80 transition-colors hover:text-brand"
     >Manage projects</a
   >

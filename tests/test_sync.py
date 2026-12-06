@@ -83,6 +83,19 @@ def test_sparse_checkout_follows_docs_folder(project, remote_repo):
     assert not (repo / "app").exists()
 
 
+def test_sync_reclones_when_remote_url_changes(project, remote_repo, tmp_path):
+    sync_project(project, force=True)
+    other = tmp_path / "other.git"
+    shutil.copytree(remote_repo.bare, other)
+    project.repo_url = f"file://{other}"
+    project.save(update_fields=["repo_url"])
+
+    state = sync_project(project, force=True)
+
+    assert state.status == SyncStatus.OK
+    assert git.remote_url(repository_path(project)) == f"file://{other}"
+
+
 def test_sync_detects_new_commit(project, remote_repo):
     first = sync_project(project, force=True)
 

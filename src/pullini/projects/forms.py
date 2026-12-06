@@ -44,3 +44,23 @@ class ProjectForm(forms.ModelForm):
                 attrs={"class": "size-4 rounded border-line text-brand focus:ring-brand/30"}
             ),
         }
+
+
+class ProjectEditForm(ProjectForm):
+    """Edit form for an existing project.
+
+    Unlike the create form it never echoes the stored token back into the HTML,
+    and leaving the token blank keeps the current value instead of clearing it.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        token = self.fields["access_token"]
+        token.widget = forms.PasswordInput(attrs={"class": _INPUT, "autocomplete": "new-password"})
+        token.help_text = "Leave blank to keep the current token."
+
+    def clean_access_token(self) -> str:
+        token = self.cleaned_data.get("access_token", "")
+        if not token and self.instance.pk:
+            return self.instance.access_token
+        return token

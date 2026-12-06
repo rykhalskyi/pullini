@@ -85,6 +85,10 @@ def current_commit(repo: Path) -> str:
     return run_git("rev-parse", "HEAD", cwd=repo)
 
 
+def remote_url(repo: Path) -> str:
+    return run_git("remote", "get-url", "origin", cwd=repo)
+
+
 def clone(
     repo_url: str,
     branch: str,

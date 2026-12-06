@@ -31,6 +31,21 @@ def make_project(user=None, **kwargs) -> Project:
     return Project.objects.create(**defaults)
 
 
+def edit_data(project: Project, **overrides) -> dict:
+    data = {
+        "name": project.name,
+        "description": project.description,
+        "repo_url": project.repo_url,
+        "access_token": "",
+        "branch": project.branch,
+        "docs_folder": project.docs_folder,
+        "update_interval_minutes": project.update_interval_minutes,
+        "enabled": "on" if project.enabled else "",
+    }
+    data.update(overrides)
+    return data
+
+
 class _FakeState:
     status = SyncStatus.OK
     last_error = ""
@@ -273,6 +288,37 @@ def test_manage_lists_own_projects_only(client):
     assert b"Theirs" not in content
 
 
+def test_manage_create_form_is_collapsed_by_default(client):
+    client.force_login(make_user())
+
+    content = client.get(reverse("projects:manage")).content
+
+    assert b"<details" in content
+    assert b'bg-panel" >' in content
+    assert b'bg-panel" open>' not in content
+
+
+def test_manage_create_form_opens_when_rejected(client):
+    owner = make_user()
+    make_project(user=owner, name="Payments")
+    client.force_login(owner)
+
+    response = client.post(
+        reverse("projects:create"),
+        {
+            "name": "Payments",
+            "repo_url": "https://git.example.com/other.git",
+            "branch": "main",
+            "docs_folder": "docs",
+            "update_interval_minutes": 10,
+            "enabled": "on",
+        },
+    )
+
+    assert response.status_code == 400
+    assert b'bg-panel" open>' in response.content
+
+
 def test_manage_redirects_superuser_to_admin(client):
     admin = make_user("admin", is_superuser=True)
     client.force_login(admin)
@@ -416,6 +462,135 @@ def test_two_users_may_track_the_same_repository():
 
     assert first.repo_url == second.repo_url
     assert first.slug != second.slug
+
+
+# --- editing -----------------------------------------------------------------
+
+
+def test_edit_requires_login(client):
+    project = make_project(user=make_user())
+
+    response = client.get(reverse("projects:edit", args=[project.slug]))
+
+    assert response.status_code == 302
+    assert "/login/" in response.url
+
+
+def test_edit_redirects_superuser_to_admin(client):
+    admin = make_user("admin", is_superuser=True)
+    client.force_login(admin)
+    project = make_project(user=make_user("owner"), name="Visible")
+
+    response = client.get(reverse("projects:edit", args=[project.slug]))
+
+    assert response.status_code == 302
+    assert response.url == reverse("admin:projects_project_changelist")
+
+
+def test_edit_not_found_for_non_owner(client):
+    project = make_project(user=make_user("owner"))
+    client.force_login(make_user("other"))
+
+    response = client.get(reverse("projects:edit", args=[project.slug]))
+
+    assert response.status_code == 404
+
+
+def test_edit_page_shows_settings_but_not_token(client):
+    owner = make_user()
+    project = make_project(user=owner, access_token="ghp_supersecret")
+    client.force_login(owner)
+
+    response = client.get(reverse("projects:edit", args=[project.slug]))
+
+    assert response.status_code == 200
+    assert project.repo_url.encode() in response.content
+    assert b"ghp_supersecret" not in response.content
+
+
+def test_edit_updates_source_and_syncs(client, monkeypatch):
+    owner = make_user()
+    client.force_login(owner)
+    project = make_project(user=owner)
+    calls = []
+    monkeypatch.setattr(
+        views,
+        "sync_project",
+        lambda proj, force=False: (calls.append((proj.pk, force)), _FakeState())[1],
+    )
+
+    response = client.post(
+        reverse("projects:edit", args=[project.slug]),
+        edit_data(project, docs_folder="guides"),
+    )
+
+    assert response.status_code == 302
+    project.refresh_from_db()
+    assert project.docs_folder == "guides"
+    assert calls == [(project.pk, True)]
+
+
+def test_edit_without_source_change_does_not_sync(client, monkeypatch):
+    owner = make_user()
+    client.force_login(owner)
+    project = make_project(user=owner)
+    monkeypatch.setattr(views, "sync_project", lambda *a, **k: pytest.fail("must not sync"))
+
+    response = client.post(
+        reverse("projects:edit", args=[project.slug]),
+        edit_data(project, name="Renamed"),
+    )
+
+    assert response.status_code == 302
+    project.refresh_from_db()
+    assert project.name == "Renamed"
+
+
+def test_edit_blank_token_keeps_existing(client):
+    owner = make_user()
+    client.force_login(owner)
+    project = make_project(user=owner, access_token="ghp_secret")
+
+    response = client.post(
+        reverse("projects:edit", args=[project.slug]),
+        edit_data(project, access_token=""),
+    )
+
+    assert response.status_code == 302
+    project.refresh_from_db()
+    assert project.access_token == "ghp_secret"
+
+
+def test_edit_can_replace_token(client, monkeypatch):
+    owner = make_user()
+    client.force_login(owner)
+    project = make_project(user=owner, access_token="ghp_old")
+    monkeypatch.setattr(views, "sync_project", lambda proj, force=False: _FakeState())
+
+    response = client.post(
+        reverse("projects:edit", args=[project.slug]),
+        edit_data(project, access_token="ghp_new"),
+    )
+
+    assert response.status_code == 302
+    project.refresh_from_db()
+    assert project.access_token == "ghp_new"
+
+
+def test_edit_rejects_duplicate_source(client):
+    owner = make_user()
+    client.force_login(owner)
+    first = make_project(user=owner, name="First")
+    second = make_project(user=owner, name="Second", repo_url="https://git.example.com/second.git")
+
+    response = client.post(
+        reverse("projects:edit", args=[second.slug]),
+        edit_data(second, repo_url=first.repo_url, docs_folder=first.docs_folder),
+    )
+
+    assert response.status_code == 400
+    second.refresh_from_db()
+    assert second.repo_url == "https://git.example.com/second.git"
 
 
 def test_delete_removes_own_project(client):
