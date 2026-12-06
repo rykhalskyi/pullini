@@ -72,11 +72,13 @@ def sync_repository(project: Project) -> str:
     dest = repository_path(project)
     sparse_path = project.docs_folder or None
     access_token = project.access_token or None
-    reusable = (
-        git.is_git_repository(dest)
-        and git.current_branch(dest) == project.branch
-        and git.remote_url(dest) == project.repo_url
-    )
+    reusable = git.is_git_repository(dest) and git.current_branch(dest) == project.branch
+    if reusable:
+        try:
+            reusable = git.remote_url(dest) == project.repo_url
+        except git.GitError:
+            # A repo without a usable ``origin`` should be re-cloned, not fatal.
+            reusable = False
     if reusable:
         git.fetch_and_reset(project.branch, dest, access_token=access_token)
         if sparse_path and git.is_sparse(dest):

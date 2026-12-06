@@ -96,6 +96,19 @@ def test_sync_reclones_when_remote_url_changes(project, remote_repo, tmp_path):
     assert git.remote_url(repository_path(project)) == f"file://{other}"
 
 
+def test_sync_reclones_when_remote_url_cannot_be_read(project, remote_repo, monkeypatch):
+    sync_project(project, force=True)
+
+    def broken_remote_url(_repo):
+        raise git.GitError("no origin")
+
+    monkeypatch.setattr(git, "remote_url", broken_remote_url)
+
+    state = sync_project(project, force=True)
+
+    assert state.status == SyncStatus.OK
+
+
 def test_sync_detects_new_commit(project, remote_repo):
     first = sync_project(project, force=True)
 
@@ -190,6 +203,29 @@ def test_git_env_has_no_token_by_default(monkeypatch):
 
     assert "GIT_CONFIG_COUNT" not in env
     assert "GIT_CONFIG_KEY_0" not in env
+
+
+def test_git_env_appends_to_existing_config(monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.pager")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "cat")
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_KEY_0"] == "core.pager"
+    assert env["GIT_CONFIG_VALUE_0"] == "cat"
+    assert env["GIT_CONFIG_KEY_1"] == "http.extraHeader"
+    assert env["GIT_CONFIG_VALUE_1"].startswith("Authorization: Basic ")
+
+
+def test_git_env_ignores_malformed_config_count(monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "not-a-number")
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
 
 
 def test_sync_passes_access_token_to_clone(project, monkeypatch):

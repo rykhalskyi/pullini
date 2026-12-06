@@ -15,6 +15,7 @@ from __future__ import annotations
 from django import forms
 from django.contrib import admin, messages
 
+from pullini.projects.forms import clean_access_token_value
 from pullini.projects.models import Project, SyncStatus
 from pullini.projects.sync import sync_project
 
@@ -31,8 +32,13 @@ class ProjectAdminForm(forms.ModelForm):
         ),
         help_text=(
             "Optional token for private repositories over HTTP(S). "
-            "Leave blank to keep the current token."
+            "Leave blank to keep the current token, or tick the box to remove it."
         ),
+    )
+    clear_access_token = forms.BooleanField(
+        required=False,
+        label="Remove stored token",
+        help_text="Delete the saved token and clone this repository without credentials.",
     )
 
     class Meta:
@@ -51,10 +57,16 @@ class ProjectAdminForm(forms.ModelForm):
         )
 
     def clean_access_token(self) -> str:
-        token = self.cleaned_data.get("access_token", "")
+        token = clean_access_token_value(self.cleaned_data.get("access_token", ""))
         if not token and self.instance.pk:
             return self.instance.access_token
         return token
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("clear_access_token"):
+            cleaned["access_token"] = ""
+        return cleaned
 
 
 @admin.register(Project)
@@ -77,7 +89,18 @@ class ProjectAdmin(admin.ModelAdmin):
     actions = ("refresh_now",)
     fieldsets = (
         (None, {"fields": ("user", "name", "slug", "description", "enabled")}),
-        ("Git source", {"fields": ("repo_url", "access_token", "branch", "docs_folder")}),
+        (
+            "Git source",
+            {
+                "fields": (
+                    "repo_url",
+                    "access_token",
+                    "clear_access_token",
+                    "branch",
+                    "docs_folder",
+                )
+            },
+        ),
         ("Synchronization", {"fields": ("update_interval_minutes",)}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
