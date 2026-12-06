@@ -74,8 +74,9 @@ uv run python manage.py generate_pages --project <slug>
 
 Public repositories clone without credentials. For a private repository over
 HTTPS, set the project's **access token** to a personal access token (e.g. a
-GitHub PAT). Pullini passes it to Git as an `Authorization: Bearer` header at
-clone and fetch time; it is never written into the clone or the repository URL.
+GitHub PAT). Pullini passes it to Git as an HTTP Basic `Authorization` header
+(`x-access-token:<token>`) at clone and fetch time; it is never written into the
+clone or the repository URL.
 
 The token is stored in the database, so prefer a fine-grained, read-only token
 scoped to that one repository. Tokens are ignored for SSH (`git@…`) and

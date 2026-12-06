@@ -7,6 +7,7 @@ single-branch. Using the CLI keeps the dependency surface small and matches the
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import shutil
@@ -31,16 +32,18 @@ def git_env(access_token: str | None = None) -> dict[str, str]:
     ``access_token`` is handed to git through the ``GIT_CONFIG_*`` environment
     variables rather than the command line, so the secret never shows up in the
     process arguments or in clone/fetch error messages. Git applies it as an
-    ``Authorization: Bearer`` header for HTTP(S) remotes; SSH and ``file://``
-    remotes simply ignore it.
+    HTTP Basic ``Authorization`` header (``x-access-token:<token>``) for HTTP(S)
+    remotes; SSH and ``file://`` remotes simply ignore it. GitHub's Git endpoint
+    rejects the ``Bearer`` scheme, so Basic is what makes PAT clones work.
     """
     env = os.environ.copy()
     env.setdefault("GIT_TERMINAL_PROMPT", "0")
     env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     if access_token:
+        credentials = base64.b64encode(f"x-access-token:{access_token}".encode()).decode()
         env["GIT_CONFIG_COUNT"] = "1"
         env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
-        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Bearer {access_token}"
+        env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {credentials}"
     return env
 
 

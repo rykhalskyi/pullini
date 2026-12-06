@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import shutil
 from datetime import timedelta
 from io import StringIO
@@ -163,7 +164,10 @@ def test_git_env_carries_access_token_as_http_header(monkeypatch):
 
     assert env["GIT_CONFIG_COUNT"] == "1"
     assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
-    assert env["GIT_CONFIG_VALUE_0"] == "Authorization: Bearer ghp_secret"
+    value = env["GIT_CONFIG_VALUE_0"]
+    assert value.startswith("Authorization: Basic ")
+    encoded = value.removeprefix("Authorization: Basic ")
+    assert base64.b64decode(encoded).decode() == "x-access-token:ghp_secret"
 
 
 def test_git_env_has_no_token_by_default(monkeypatch):
