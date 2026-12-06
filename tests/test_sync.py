@@ -156,6 +156,60 @@ def test_git_env_is_non_interactive(monkeypatch):
     assert "BatchMode=yes" in env["GIT_SSH_COMMAND"]
 
 
+def test_git_env_carries_access_token_as_http_header(monkeypatch):
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
+    assert env["GIT_CONFIG_VALUE_0"] == "Authorization: Bearer ghp_secret"
+
+
+def test_git_env_has_no_token_by_default(monkeypatch):
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+
+    env = git_env()
+
+    assert "GIT_CONFIG_COUNT" not in env
+    assert "GIT_CONFIG_KEY_0" not in env
+
+
+def test_sync_passes_access_token_to_clone(project, monkeypatch):
+    project.access_token = "ghp_secret"
+    project.save(update_fields=["access_token"])
+    seen = {}
+    real_clone = git.clone
+
+    def recording_clone(*args, **kwargs):
+        seen["access_token"] = kwargs.get("access_token")
+        return real_clone(*args, **kwargs)
+
+    monkeypatch.setattr(git, "clone", recording_clone)
+
+    sync_project(project, force=True)
+
+    assert seen["access_token"] == "ghp_secret"
+
+
+def test_sync_passes_access_token_to_fetch(project, monkeypatch):
+    sync_project(project, force=True)
+    project.access_token = "ghp_secret"
+    project.save(update_fields=["access_token"])
+    seen = {}
+    real_fetch = git.fetch_and_reset
+
+    def recording_fetch(*args, **kwargs):
+        seen["access_token"] = kwargs.get("access_token")
+        return real_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(git, "fetch_and_reset", recording_fetch)
+
+    sync_project(project, force=True)
+
+    assert seen["access_token"] == "ghp_secret"
+
+
 def test_health_reports_last_sync(project):
     sync_project(project, force=True)
 

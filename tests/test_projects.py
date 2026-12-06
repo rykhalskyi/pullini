@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from django import forms
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from pullini.projects import views
+from pullini.projects.admin import ProjectAdminForm
 from pullini.projects.models import Project, SyncStatus
 
 pytestmark = pytest.mark.django_db
@@ -65,6 +67,26 @@ def test_display_url_leaves_scp_like_urls_unchanged():
     project = Project(name="Repo", repo_url="git@github.com:team/repo.git")
 
     assert project.display_url == "git@github.com:team/repo.git"
+
+
+def test_has_access_token_reflects_configuration():
+    assert Project(name="Repo", repo_url="https://x/repo.git").has_access_token is False
+    assert (
+        Project(
+            name="Repo", repo_url="https://x/repo.git", access_token="ghp_secret"
+        ).has_access_token
+        is True
+    )
+
+
+def test_project_page_does_not_expose_access_token(client):
+    owner = make_user()
+    project = make_project(user=owner, name="Private", access_token="ghp_supersecret")
+    client.force_login(owner)
+
+    response = client.get(project.get_absolute_url())
+
+    assert b"ghp_supersecret" not in response.content
 
 
 def test_project_page_hides_embedded_credentials(client):
@@ -301,6 +323,30 @@ def test_create_assigns_owner_and_syncs(client, monkeypatch):
     assert calls == [(project.pk, True)]
 
 
+def test_create_stores_access_token(client, monkeypatch):
+    owner = make_user()
+    client.force_login(owner)
+    monkeypatch.setattr(views, "sync_project", lambda proj, force=False: _FakeState())
+
+    response = client.post(
+        reverse("projects:create"),
+        {
+            "name": "Private Docs",
+            "repo_url": "https://git.example.com/private.git",
+            "access_token": "ghp_secret",
+            "branch": "main",
+            "docs_folder": "docs",
+            "update_interval_minutes": 10,
+            "enabled": "on",
+        },
+    )
+
+    assert response.status_code == 302
+    project = Project.objects.get(name="Private Docs")
+    assert project.access_token == "ghp_secret"
+    assert project.has_access_token is True
+
+
 def test_create_tolerates_failed_first_sync(client, monkeypatch):
     owner = make_user()
     client.force_login(owner)
@@ -497,3 +543,31 @@ def test_admin_change_form_has_refresh_button(client):
 
     assert response.status_code == 200
     assert b"Refresh now" in response.content
+
+
+def test_admin_form_masks_access_token():
+    project = make_project(access_token="ghp_secret")
+
+    form = ProjectAdminForm(instance=project)
+
+    assert isinstance(form.fields["access_token"].widget, forms.PasswordInput)
+    assert "ghp_secret" not in form["access_token"].as_widget()
+
+
+def test_admin_form_keeps_existing_token_when_blank():
+    project = make_project(access_token="ghp_secret")
+    form = ProjectAdminForm(
+        data={
+            "name": project.name,
+            "user": project.user_id,
+            "repo_url": project.repo_url,
+            "branch": "main",
+            "docs_folder": "docs",
+            "update_interval_minutes": 480,
+            "access_token": "",
+        },
+        instance=project,
+    )
+
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["access_token"] == "ghp_secret"

@@ -12,14 +12,54 @@ while editing every owner's projects (D-52).
 
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin, messages
 
 from pullini.projects.models import Project, SyncStatus
 from pullini.projects.sync import sync_project
 
 
+class ProjectAdminForm(forms.ModelForm):
+    """Mask the token in the admin and keep the stored value when left blank."""
+
+    access_token = forms.CharField(
+        required=False,
+        label="Access token",
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "new-password"},
+        ),
+        help_text=(
+            "Optional token for private repositories over HTTP(S). "
+            "Leave blank to keep the current token."
+        ),
+    )
+
+    class Meta:
+        model = Project
+        fields = (
+            "user",
+            "name",
+            "slug",
+            "description",
+            "enabled",
+            "repo_url",
+            "access_token",
+            "branch",
+            "docs_folder",
+            "update_interval_minutes",
+        )
+
+    def clean_access_token(self) -> str:
+        token = self.cleaned_data.get("access_token", "")
+        if not token and self.instance.pk:
+            return self.instance.access_token
+        return token
+
+
 @admin.register(Project)
 class ProjectAdmin(admin.ModelAdmin):
+    form = ProjectAdminForm
     list_display = (
         "name",
         "user",
@@ -37,7 +77,7 @@ class ProjectAdmin(admin.ModelAdmin):
     actions = ("refresh_now",)
     fieldsets = (
         (None, {"fields": ("user", "name", "slug", "description", "enabled")}),
-        ("Git source", {"fields": ("repo_url", "branch", "docs_folder")}),
+        ("Git source", {"fields": ("repo_url", "access_token", "branch", "docs_folder")}),
         ("Synchronization", {"fields": ("update_interval_minutes",)}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )

@@ -23,6 +23,7 @@ class ProjectForm(forms.ModelForm):
             "name",
             "description",
             "repo_url",
+            "access_token",
             "branch",
             "docs_folder",
             "update_interval_minutes",
@@ -32,6 +33,10 @@ class ProjectForm(forms.ModelForm):
             "name": forms.TextInput(attrs={"class": _INPUT}),
             "description": forms.Textarea(attrs={"class": _INPUT, "rows": 3}),
             "repo_url": forms.TextInput(attrs={"class": _INPUT}),
+            "access_token": forms.PasswordInput(
+                render_value=True,
+                attrs={"class": _INPUT, "autocomplete": "new-password"},
+            ),
             "branch": forms.TextInput(attrs={"class": _INPUT}),
             "docs_folder": forms.TextInput(attrs={"class": _INPUT}),
             "update_interval_minutes": forms.NumberInput(attrs={"class": _INPUT}),
