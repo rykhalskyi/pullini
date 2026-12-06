@@ -55,6 +55,14 @@ class Project(models.Model):
         default="docs",
         help_text="Path within the repository that contains the documentation.",
     )
+    access_token = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text=(
+            "Optional personal access token for cloning private repositories over HTTP(S). "
+            "Stored in the database; prefer a fine-grained, read-only token scoped to this repo."
+        ),
+    )
     update_interval_minutes = models.PositiveIntegerField(
         default=DEFAULT_UPDATE_INTERVAL_MINUTES,
         validators=[MinValueValidator(1)],
@@ -117,6 +125,11 @@ class Project(models.Model):
             return self.repo_url
         netloc = f"***@{parts.netloc.rpartition('@')[2]}"
         return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+    @property
+    def has_access_token(self) -> bool:
+        """Whether a token is configured (never exposes the token itself)."""
+        return bool(self.access_token)
 
     @property
     def update_interval_display(self) -> str:

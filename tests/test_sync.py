@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import shutil
 from datetime import timedelta
 from io import StringIO
@@ -82,6 +83,32 @@ def test_sparse_checkout_follows_docs_folder(project, remote_repo):
     assert not (repo / "app").exists()
 
 
+def test_sync_reclones_when_remote_url_changes(project, remote_repo, tmp_path):
+    sync_project(project, force=True)
+    other = tmp_path / "other.git"
+    shutil.copytree(remote_repo.bare, other)
+    project.repo_url = f"file://{other}"
+    project.save(update_fields=["repo_url"])
+
+    state = sync_project(project, force=True)
+
+    assert state.status == SyncStatus.OK
+    assert git.remote_url(repository_path(project)) == f"file://{other}"
+
+
+def test_sync_reclones_when_remote_url_cannot_be_read(project, remote_repo, monkeypatch):
+    sync_project(project, force=True)
+
+    def broken_remote_url(_repo):
+        raise git.GitError("no origin")
+
+    monkeypatch.setattr(git, "remote_url", broken_remote_url)
+
+    state = sync_project(project, force=True)
+
+    assert state.status == SyncStatus.OK
+
+
 def test_sync_detects_new_commit(project, remote_repo):
     first = sync_project(project, force=True)
 
@@ -154,6 +181,86 @@ def test_git_env_is_non_interactive(monkeypatch):
 
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert "BatchMode=yes" in env["GIT_SSH_COMMAND"]
+
+
+def test_git_env_carries_access_token_as_http_header(monkeypatch):
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
+    value = env["GIT_CONFIG_VALUE_0"]
+    assert value.startswith("Authorization: Basic ")
+    encoded = value.removeprefix("Authorization: Basic ")
+    assert base64.b64decode(encoded).decode() == "x-access-token:ghp_secret"
+
+
+def test_git_env_has_no_token_by_default(monkeypatch):
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+
+    env = git_env()
+
+    assert "GIT_CONFIG_COUNT" not in env
+    assert "GIT_CONFIG_KEY_0" not in env
+
+
+def test_git_env_appends_to_existing_config(monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.pager")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "cat")
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_KEY_0"] == "core.pager"
+    assert env["GIT_CONFIG_VALUE_0"] == "cat"
+    assert env["GIT_CONFIG_KEY_1"] == "http.extraHeader"
+    assert env["GIT_CONFIG_VALUE_1"].startswith("Authorization: Basic ")
+
+
+def test_git_env_ignores_malformed_config_count(monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "not-a-number")
+
+    env = git_env("ghp_secret")
+
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
+
+
+def test_sync_passes_access_token_to_clone(project, monkeypatch):
+    project.access_token = "ghp_secret"
+    project.save(update_fields=["access_token"])
+    seen = {}
+    real_clone = git.clone
+
+    def recording_clone(*args, **kwargs):
+        seen["access_token"] = kwargs.get("access_token")
+        return real_clone(*args, **kwargs)
+
+    monkeypatch.setattr(git, "clone", recording_clone)
+
+    sync_project(project, force=True)
+
+    assert seen["access_token"] == "ghp_secret"
+
+
+def test_sync_passes_access_token_to_fetch(project, monkeypatch):
+    sync_project(project, force=True)
+    project.access_token = "ghp_secret"
+    project.save(update_fields=["access_token"])
+    seen = {}
+    real_fetch = git.fetch_and_reset
+
+    def recording_fetch(*args, **kwargs):
+        seen["access_token"] = kwargs.get("access_token")
+        return real_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(git, "fetch_and_reset", recording_fetch)
+
+    sync_project(project, force=True)
+
+    assert seen["access_token"] == "ghp_secret"
 
 
 def test_health_reports_last_sync(project):
