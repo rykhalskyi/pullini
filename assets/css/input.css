@@ -17,6 +17,18 @@ html {
 }
 
 /*
+ * Fluid page shell: fills the viewport on small screens and grows smoothly on
+ * large ones instead of locking to a single fixed max-width. Content stays
+ * centered; the clamp keeps it from collapsing below a readable width or
+ * stretching without bound on ultrawide displays.
+ */
+.page-shell {
+  width: 100%;
+  max-width: clamp(48rem, 90vw, 120rem);
+  margin-inline: auto;
+}
+
+/*
  * Pullini design tokens, derived from the design guidelines.
  * Navy + White are dominant; blue/red/orange are functional accents only.
  */
