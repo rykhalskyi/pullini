@@ -30,7 +30,7 @@
   </head>
   <body class="flex min-h-screen flex-col bg-surface font-sans text-ink antialiased">
     <header class="border-b border-line">
-      <div class="mx-auto flex max-w-6xl items-center gap-6 px-6 py-4">
+      <div class="page-shell flex items-center gap-6 px-6 py-4">
         <a href="{% url 'home' %}" class="flex shrink-0 items-center">
           <img
             src="{% static 'img/logo-wordmark.png' %}"
@@ -189,7 +189,7 @@
       </div>
     </header>
     {% if messages %}
-    <div class="mx-auto max-w-6xl px-6 pt-6">
+    <div class="page-shell px-6 pt-6">
       {% for message in messages %}
       <div
         class="mb-2 rounded-lg border px-4 py-2 text-sm {% if message.tags == 'error' %}border-git/40 bg-git/5 text-git{% elif message.tags == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300{% else %}border-line bg-soft text-ink{% endif %}"
@@ -199,7 +199,7 @@
       {% endfor %}
     </div>
     {% endif %}
-    <main class="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-10">
+    <main class="page-shell flex flex-1 flex-col px-6 py-10">
       {% block content %}{% endblock %}
     </main>
     <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
