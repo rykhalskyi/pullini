@@ -16,6 +16,7 @@ from django.views.decorators.http import require_POST
 
 from pullini.artifacts import services
 from pullini.artifacts.models import Artifact, Tag, Visibility
+from pullini.favorites.services import is_artifact_favorite
 from pullini.qanda.services import get_qanda
 from pullini.quizzes.services import get_quiz
 
@@ -57,6 +58,7 @@ def artifact_detail(request: HttpRequest, slug: str) -> HttpResponse:
         {
             "artifact": artifact,
             "share_url": share_url,
+            "is_favorite": is_artifact_favorite(request.user, artifact),
             "all_tags": _all_tags(request),
             "quiz": get_quiz(request.user, artifact=artifact),
             "qanda": get_qanda(request.user, artifact=artifact),

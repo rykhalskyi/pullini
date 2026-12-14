@@ -1,0 +1,28 @@
+{% if favorite.artifact %}
+<p class="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-ink/50">
+  <span
+    class="inline-block rounded-full border border-line bg-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink/60"
+    >Artifact</span
+  >
+</p>
+<a
+  href="{{ favorite.artifact.get_absolute_url }}"
+  class="mt-1 block truncate font-medium text-navy hover:text-brand"
+  >{{ favorite.artifact.title }}</a
+>
+{% if show_meta %}
+<p class="mt-0.5 truncate font-mono text-xs text-ink/50">{{ favorite.artifact.slug }}</p>
+{% endif %}
+{% else %}
+<p class="text-xs font-medium uppercase tracking-wide text-ink/50">
+  {{ favorite.page.project.name }}
+</p>
+<a
+  href="{% url 'wiki:page' favorite.page.project.slug favorite.page.url_path %}"
+  class="mt-1 block truncate font-medium text-navy hover:text-brand"
+  >{{ favorite.page.title }}</a
+>
+{% if show_meta %}
+<p class="mt-0.5 truncate font-mono text-xs text-ink/50">{{ favorite.page.path }}</p>
+{% endif %}
+{% endif %}

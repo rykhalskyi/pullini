@@ -1,4 +1,4 @@
-"""Favorites views: the user's list and the HTMX star toggle (E6, D-26)."""
+"""Favorites views: the user's list and the HTMX star toggles (E6, D-26)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from pullini.artifacts.models import Artifact
 from pullini.favorites.models import Favorite
+from pullini.favorites.services import visible_favorites
 from pullini.projects.access import visible_projects
 from pullini.wiki.models import Page
 
@@ -28,15 +30,11 @@ def _next_url(request: HttpRequest) -> str:
 
 @login_required
 def favorites_list(request: HttpRequest) -> HttpResponse:
-    favorites = (
-        Favorite.objects.filter(
-            user=request.user,
-            page__project__in=visible_projects(request.user),
-        )
-        .select_related("page", "page__project")
-        .order_by("-created_at")
+    return render(
+        request,
+        "favorites/list.html",
+        {"favorites": visible_favorites(request.user)},
     )
-    return render(request, "favorites/list.html", {"favorites": favorites})
 
 
 @login_required
@@ -56,5 +54,22 @@ def favorite_toggle(request: HttpRequest, page_id: int) -> HttpResponse:
             request,
             "favorites/_star.html",
             {"page": page, "is_favorite": created, "next": _next_url(request)},
+        )
+    return redirect(_next_url(request))
+
+
+@login_required
+@require_POST
+def favorite_artifact_toggle(request: HttpRequest, slug: str) -> HttpResponse:
+    artifact = get_object_or_404(Artifact, user=request.user, slug=slug)
+    favorite, created = Favorite.objects.get_or_create(user=request.user, artifact=artifact)
+    if not created:
+        favorite.delete()
+
+    if request.headers.get("HX-Request"):
+        return render(
+            request,
+            "favorites/_artifact_star.html",
+            {"artifact": artifact, "is_favorite": created, "next": _next_url(request)},
         )
     return redirect(_next_url(request))
