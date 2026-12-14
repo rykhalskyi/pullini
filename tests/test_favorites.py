@@ -207,3 +207,225 @@ def test_owner_can_favorite_page_in_disabled_project(client):
 
     assert response.status_code == 302
     assert Favorite.objects.filter(user=user, page=page).exists()
+
+
+# --- artifact favorites -------------------------------------------------------
+
+
+def make_artifact(user, *, title: str = "Release notes", slug: str = "release-notes", **kwargs):
+    from pullini.artifacts.models import Artifact
+
+    return Artifact.objects.create(
+        user=user,
+        title=title,
+        slug=slug,
+        content="# Notes",
+        html="<h1>Notes</h1>",
+        plain_text="Notes",
+        content_hash=f"hash-{slug}",
+        **kwargs,
+    )
+
+
+def test_favorite_artifact_is_unique_per_user():
+    user = make_user()
+    artifact = make_artifact(user)
+    Favorite.objects.create(user=user, artifact=artifact)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Favorite.objects.create(user=user, artifact=artifact)
+
+
+def test_favorite_requires_exactly_one_target():
+    user = make_user()
+    artifact = make_artifact(user)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Favorite.objects.create(user=user)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Favorite.objects.create(
+            user=user,
+            page=make_page(make_project(user=user)),
+            artifact=artifact,
+        )
+
+
+def test_artifact_toggle_requires_login(client):
+    user = make_user()
+    artifact = make_artifact(user)
+
+    response = client.post(reverse("favorites:artifact_toggle", args=[artifact.slug]))
+
+    assert response.status_code == 302
+    assert response.url.startswith("/login/")
+
+
+def test_artifact_toggle_rejects_get(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    client.force_login(user)
+
+    assert client.get(reverse("favorites:artifact_toggle", args=[artifact.slug])).status_code == 405
+
+
+def test_artifact_toggle_adds_and_removes(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    client.force_login(user)
+
+    first = client.post(reverse("favorites:artifact_toggle", args=[artifact.slug]))
+    assert first.status_code == 302
+    assert Favorite.objects.filter(user=user, artifact=artifact).exists()
+
+    second = client.post(reverse("favorites:artifact_toggle", args=[artifact.slug]))
+    assert second.status_code == 302
+    assert not Favorite.objects.filter(user=user, artifact=artifact).exists()
+
+
+def test_artifact_htmx_toggle_returns_partial(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    client.force_login(user)
+
+    response = client.post(
+        reverse("favorites:artifact_toggle", args=[artifact.slug]),
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert response.status_code == 200
+    assert b"Favorited" in response.content
+    assert f"favorite-star-artifact-{artifact.slug}".encode() in response.content
+
+
+def test_toggle_rejects_artifact_of_another_user(client):
+    user = make_user()
+    other = make_user("other")
+    artifact = make_artifact(other)
+    client.force_login(user)
+
+    response = client.post(reverse("favorites:artifact_toggle", args=[artifact.slug]))
+
+    assert response.status_code == 404
+    assert not Favorite.objects.filter(user=user, artifact=artifact).exists()
+
+
+def test_artifact_detail_reflects_favorite_state(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    content = client.get(artifact.get_absolute_url()).content
+
+    assert b"Favorited" in content
+
+
+def test_artifact_detail_shows_unfavorited_star(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    client.force_login(user)
+
+    content = client.get(artifact.get_absolute_url()).content
+
+    assert b"Favorited" not in content
+    assert b"Favorite" in content
+
+
+def test_favorites_list_shows_pages_and_artifacts_with_distinction(client):
+    user = make_user()
+    project = make_project(name="Payments", user=user)
+    page = make_page(project, path="guide.md", title="Guide")
+    artifact = make_artifact(user, title="Release notes")
+    Favorite.objects.create(user=user, page=page)
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    content = client.get(reverse("favorites:list")).content.decode()
+
+    assert "Guide" in content
+    assert "Payments" in content
+    assert "Release notes" in content
+    assert "Artifact" in content
+    assert artifact.get_absolute_url() in content
+
+
+def test_favorites_list_hides_other_users_artifacts(client):
+    user = make_user()
+    other = make_user("other")
+    artifact = make_artifact(other, title="Hidden artifact")
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    content = client.get(reverse("favorites:list")).content
+
+    assert b"Hidden artifact" not in content
+
+
+def test_home_shows_recent_artifact_favorite_with_label(client):
+    user = make_user()
+    artifact = make_artifact(user, title="Release notes")
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    content = client.get(reverse("home")).content.decode()
+
+    assert "Release notes" in content
+    assert "Artifact" in content
+    assert artifact.get_absolute_url() in content
+
+
+def test_home_hides_artifacts_of_other_users(client):
+    user = make_user()
+    other = make_user("other")
+    artifact = make_artifact(other, title="Hidden artifact")
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    content = client.get(reverse("home")).content
+
+    assert b"Hidden artifact" not in content
+
+
+def test_artifact_htmx_toggle_removes_favorite_and_renders_unstarred(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    Favorite.objects.create(user=user, artifact=artifact)
+    client.force_login(user)
+
+    response = client.post(
+        reverse("favorites:artifact_toggle", args=[artifact.slug]),
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert response.status_code == 200
+    assert b"Favorited" not in response.content
+    assert b"Favorite" in response.content
+    assert not Favorite.objects.filter(user=user, artifact=artifact).exists()
+
+
+def test_favorites_list_toggle_round_trip(client):
+    user = make_user()
+    artifact = make_artifact(user)
+    client.force_login(user)
+
+    add = client.post(
+        reverse("favorites:artifact_toggle", args=[artifact.slug]),
+        {"next": reverse("favorites:list")},
+        HTTP_HX_REQUEST="true",
+    )
+    assert add.status_code == 200
+    assert b"Favorited" in add.content
+
+    listing = client.get(reverse("favorites:list")).content.decode()
+    assert "Release notes" in listing
+    assert "Artifact" in listing
+    assert "Favorited" in listing
+
+    remove = client.post(
+        reverse("favorites:artifact_toggle", args=[artifact.slug]),
+        {"next": reverse("favorites:list")},
+        HTTP_HX_REQUEST="true",
+    )
+    assert remove.status_code == 200
+    assert b"Favorited" not in remove.content
+    assert b"Favorite" in remove.content
+    assert not Favorite.objects.filter(user=user, artifact=artifact).exists()

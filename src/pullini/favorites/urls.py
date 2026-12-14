@@ -11,4 +11,9 @@ app_name = "favorites"
 urlpatterns = [
     path("", views.favorites_list, name="list"),
     path("toggle/<int:page_id>/", views.favorite_toggle, name="toggle"),
+    path(
+        "toggle/artifact/<slug:slug>/",
+        views.favorite_artifact_toggle,
+        name="artifact_toggle",
+    ),
 ]

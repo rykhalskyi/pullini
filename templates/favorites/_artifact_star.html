@@ -1,0 +1,4 @@
+{% url 'favorites:artifact_toggle' artifact.slug as toggle_url %}
+{% with star_id="artifact-"|add:artifact.slug %}
+{% include "favorites/_toggle_button.html" with toggle_url=toggle_url star_id=star_id is_favorite=is_favorite next=next %}
+{% endwith %}
